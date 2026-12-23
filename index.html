@@ -450,6 +450,23 @@ function simulate(free,weight,crowns,ms){
   }
   return{total,crown:hit.map(v=>v/total),any:any.map(v=>v/total)};
 }
+// so khớp bản đồ: chỉ giữ các ván đã lưu gần đầy đủ, không mâu thuẫn với ô đã mở
+let matched=0;
+const full=h=>new Set([...(h.o||[]),...(h.e||[]),...h.items.flatMap(i=>i.cells)]);
+function matches(){
+  const now={items},obs=[...opened];
+  return history.filter(h=>h.M==M&&h.N==N).map(h=>({h,known:full(h)})).filter(({h,known})=>{
+    if(known.size<100)return false;
+    let found=0;
+    for(const k of obs){
+      if(!known.has(k))continue;
+      const v=what(now,k);
+      if(what(h,k)!==v)return false;
+      if(v>=0)found++;
+    }
+    return found>=2;
+  });
+}
 function probs(){
   const u=used(),free=k=>!u.has(k)&&!empty.has(k),size=M*N;
   const placed=t=>items.filter(i=>i.t==t).length;
@@ -490,6 +507,14 @@ function probs(){
     const scale=stuck.size&&rest?Math.min(1,want/rest):1;
     out.forEach((v,k)=>{if(v!=null)out[k]=stuck.has(k)?Math.max(v,high):v*scale});
   }
+  const cands=matches();matched=cands.length;
+  if(matched)out.forEach((v,k)=>{
+    if(v==null)return;
+    const list=cands.filter(c=>c.known.has(k));
+    if(!list.length)return;
+    out[k]=list.filter(c=>{const t=what(c.h,k);return $('mode').value=='any'?t>=0:t===0}).length/list.length;
+    stuck.delete(k);
+  });
   return out;
 }
 function draw(){
@@ -517,7 +542,7 @@ function draw(){
     if(k===sel)b.style.outline='3px dashed var(--ink)';
     b.onclick=()=>click(k);g.appendChild(b);
   });
-  $('msg').textContent=`${samples>=50?'Ước lượng từ '+samples+' cách xếp thử.':'Ít cách xếp khớp, đang dùng cách ước lượng đơn giản.'} Đã lưu ${history.filter(h=>h.M==M&&h.N==N).length} ván cỡ này.`;
+  $('msg').textContent=`${samples>=50?'Ước lượng từ '+samples+' cách xếp thử.':'Ít cách xếp khớp, đang dùng cách ước lượng đơn giản.'} Đã lưu ${history.filter(h=>h.M==M&&h.N==N).length} ván cỡ này.`+(matched?` Khớp ${matched} bản đồ đã lưu, % lấy theo các bản đồ này (có thể sai nếu đây là bản đồ mới).`:'');
 }
 function reset(){M=Math.min(16,Math.max(3,+$('m').value|0));N=Math.min(12,Math.max(3,+$('n').value|0));items=[];empty.clear();seen.clear();opened.clear();fresh=false;shut()}
 $('m').onchange=$('n').onchange=()=>{reset();frame()};$('clear').onclick=reset;
