@@ -451,21 +451,34 @@ function simulate(free,weight,crowns,ms){
   return{total,crown:hit.map(v=>v/total),any:any.map(v=>v/total)};
 }
 // so khớp bản đồ: chỉ giữ các ván đã lưu gần đầy đủ, không mâu thuẫn với ô đã mở
-let matched=0;
+let matched=0,things=0,pred=null,stat={2:[0,0],3:[0,0]};
+try{stat=JSON.parse(localStorage.getItem('khobau-tin'))||stat}catch(e){}
+const saveStat=()=>{try{localStorage.setItem('khobau-tin',JSON.stringify(stat))}catch(e){}};
+// độ tin cậy = (đúng + a) / (đã thử + a + b)
+const trust=t=>{const [ok,n]=stat[t],[a,b]=t==2?[1,1]:[19,1];return (ok+a)/(n+a+b)};
 const full=h=>new Set([...(h.o||[]),...(h.e||[]),...h.items.flatMap(i=>i.cells)]);
 function matches(){
   const now={items},obs=[...opened];
-  return history.filter(h=>h.M==M&&h.N==N).map(h=>({h,known:full(h)})).filter(({h,known})=>{
-    if(known.size<100)return false;
-    let found=0;
+  return history.filter(h=>h.M==M&&h.N==N).map(h=>{
+    const known=full(h),found=new Set();
+    if(known.size<100)return null;
     for(const k of obs){
       if(!known.has(k))continue;
       const v=what(now,k);
-      if(what(h,k)!==v)return false;
-      if(v>=0)found++;
+      if(what(h,k)!==v)return null;
+      if(v>=0)found.add(items.findIndex(i=>i.cells.includes(k)));
     }
-    return found>=2;
-  });
+    return found.size>=2?{h,known,n:found.size}:null;
+  }).filter(Boolean);
+}
+// ghi đúng/sai một lần mỗi ván, ở ô 100% đầu tiên được đào
+function check(){
+  if(!pred||pred.done)return;
+  if(!pred.snap.every(([k,v])=>opened.has(k)&&what({items},k)===v)){pred=null;return}
+  const k=pred.cells.find(k=>opened.has(k)&&(empty.has(k)||what({items},k)>=0));
+  if(k===undefined)return;
+  stat[pred.tier][1]++;if(what({items},k)===0)stat[pred.tier][0]++;
+  pred.done=true;saveStat();
 }
 function probs(){
   const u=used(),free=k=>!u.has(k)&&!empty.has(k),size=M*N;
@@ -507,14 +520,22 @@ function probs(){
     const scale=stuck.size&&rest?Math.min(1,want/rest):1;
     out.forEach((v,k)=>{if(v!=null)out[k]=stuck.has(k)?Math.max(v,high):v*scale});
   }
+  check();
   const cands=matches();matched=cands.length;
-  if(matched)out.forEach((v,k)=>{
-    if(v==null)return;
-    const list=cands.filter(c=>c.known.has(k));
-    if(!list.length)return;
-    out[k]=list.filter(c=>{const t=what(c.h,k);return $('mode').value=='any'?t>=0:t===0}).length/list.length;
-    stuck.delete(k);
-  });
+  if(matched){
+    things=Math.min(...cands.map(c=>c.n));
+    const tier=things>=3?3:2,r=trust(tier),sure=[];
+    out.forEach((v,k)=>{
+      if(v==null)return;
+      const list=cands.filter(c=>c.known.has(k));
+      if(!list.length)return;
+      const f=list.filter(c=>{const t=what(c.h,k);return $('mode').value=='any'?t>=0:t===0}).length/list.length;
+      out[k]=Math.min(tier==2?.95:.99,r*f+(1-r)*v);
+      if(f==1&&$('mode').value=='crown')sure.push(k);
+      stuck.delete(k);
+    });
+    if(sure.length&&!(pred&&pred.done))pred={tier,cells:sure,snap:[...opened].map(k=>[k,what({items},k)])};
+  }
   return out;
 }
 function draw(){
@@ -542,9 +563,9 @@ function draw(){
     if(k===sel)b.style.outline='3px dashed var(--ink)';
     b.onclick=()=>click(k);g.appendChild(b);
   });
-  $('msg').textContent=`${samples>=50?'Ước lượng từ '+samples+' cách xếp thử.':'Ít cách xếp khớp, đang dùng cách ước lượng đơn giản.'} Đã lưu ${history.filter(h=>h.M==M&&h.N==N).length} ván cỡ này.`+(matched?` Khớp ${matched} bản đồ đã lưu, % lấy theo các bản đồ này (có thể sai nếu đây là bản đồ mới).`:'');
+  $('msg').textContent=`${samples>=50?'Ước lượng từ '+samples+' cách xếp thử.':'Ít cách xếp khớp, đang dùng cách ước lượng đơn giản.'} Đã lưu ${history.filter(h=>h.M==M&&h.N==N).length} ván cỡ này.`+(matched?` Khớp ${matched} bản đồ, dựa trên ${things} vật. Độ tin thư viện ${Math.round(trust(things>=3?3:2)*100)}% (đã kiểm chứng ${stat[things>=3?3:2][1]} lần).`:'');
 }
-function reset(){M=Math.min(16,Math.max(3,+$('m').value|0));N=Math.min(12,Math.max(3,+$('n').value|0));items=[];empty.clear();seen.clear();opened.clear();fresh=false;shut()}
+function reset(){M=Math.min(16,Math.max(3,+$('m').value|0));N=Math.min(12,Math.max(3,+$('n').value|0));items=[];empty.clear();seen.clear();opened.clear();pred=null;fresh=false;shut()}
 $('m').onchange=$('n').onchange=()=>{reset();frame()};$('clear').onclick=reset;
 $('mode').onchange=draw;
 $('rot').onclick=()=>{rot++;picker()};
@@ -567,7 +588,7 @@ $('save').onclick=()=>{
   if(queue.length)load(queue.shift());
 };
 $('exp').onclick=async()=>{
-  const data=JSON.stringify({history,art,box});
+  const data=JSON.stringify({history,art,box,stat});
   if(window.claude&&claude.use){const d=await claude.use('downloads');if(d){try{await d.save({filename:'khobau.json',data})}catch(e){$('msg').textContent='Chưa lưu được file.'}return}}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download='khobau.json';a.click();
 };
@@ -578,6 +599,8 @@ $('imp').onchange=async e=>{
     const have=new Set(history.map(sig));let add=0;
     for(const h of list)if(!have.has(sig(h))){have.add(sig(h));history.push(h);add++}
     store();
+    for(const t of[2,3])if(d.stat&&d.stat[t]&&d.stat[t][1]>stat[t][1])stat[t]=d.stat[t];
+    saveStat();
     for(const[k,v]of Object.entries(d.art||{}))art[k]=Array.isArray(v)&&!isNaN(k)?[...new Set([...(art[k]||[]),...v])].slice(-3):v;
     if(!box&&d.box)box=d.box;
     saveArt();draw();$('msg').textContent=`Đã gộp thêm ${add} ván. Tổng cộng ${history.length} ván.`;
