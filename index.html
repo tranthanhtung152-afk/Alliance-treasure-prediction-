@@ -57,6 +57,7 @@ body:has(#pick:not([hidden])){padding-bottom:56vh}
 <p><input id="bulk" type="file" accept="image/*" multiple aria-label="Chọn nhiều ảnh bản đồ"></p>
 <p id="prog" aria-live="polite"></p><div id="report"></div></details>
 <details><summary><b>Danh sách bản đồ đã lưu</b></summary><div id="maps"></div></details>
+<div id="busy" role="status" hidden style="position:fixed;left:16px;right:16px;top:40%;z-index:30;padding:14px;text-align:center;font-weight:700;background:var(--cell);border:2px solid var(--line);border-radius:6px"></div>
 <div id="cropper" hidden><p><button class="shutcrop">Đóng</button></p><div id="wrap"><canvas id="cv"></canvas><div id="frame"><i data-h="lt"></i><i data-h="rt"></i><i data-h="lb"></i><i data-h="rb"></i></div></div><div class="row" id="nudge"></div><p><button id="std">Khung 12×10 chuẩn</button> <button id="ok">Đọc ảnh trong khung này</button> <button class="shutcrop">Đóng</button></p></div>
 <p>Ô nổi có số %: chưa mở. Ô cam viền đứt: chưa mở, đoán có vật. Ô phẳng màu đậm: đã mở (✕ là ô trống 1×1).</p>
 <div id="grid"></div>
@@ -342,15 +343,20 @@ const sample=key=>{
 $('stile').onclick=()=>sample('tile');$('sbg').onclick=()=>sample('bg');
 $('again').onclick=()=>{if(img&&box){$('hint').textContent='Đang nhận dạng, vui lòng đợi…';setTimeout(read,50)}};
 $('def').onclick=()=>{art={};saveArt()};
-function match(closed,crown){
+// nhường cho trình duyệt vẽ lại để trang không bị đứng
+let tick=0;
+const pause=()=>new Promise(r=>setTimeout(r)),breathe=async()=>{if(performance.now()-tick>30){await pause();tick=performance.now()}};
+const busy=t=>{$('busy').hidden=!t;$('busy').textContent=t||'';document.body.inert=!!t};
+async function match(closed,crown){
   const C=32,G=document.createElement('canvas');G.width=N*C;G.height=M*C;
   const g=G.getContext('2d',{willReadFrequently:true});
   g.imageSmoothingQuality='high';
   g.drawImage(img,box[0]*img.width,box[1]*img.height,(box[2]-box[0])*img.width,(box[3]-box[1])*img.height,0,0,N*C,M*C);
   const offs=[[0,0]];for(const x of[-2,0,2])for(const y of[-2,0,2])if(x||y)offs.push([x,y]);
-  const scr=Array.from({length:M*N},(_,k)=>closed.has(k)||crown.has(k)?null:offs.map(([x,y])=>g.getImageData(k%N*C+x,(k/N|0)*C+y,C,C).data));
+  const scr=[];
+  for(let k=0;k<M*N;k++){await breathe();scr[k]=closed.has(k)||crown.has(k)?null:offs.map(([x,y])=>g.getImageData(k%N*C+x,(k/N|0)*C+y,C,C).data)}
   const cand=[];
-  TPL.forEach((list,n)=>list.forEach(im=>{
+  for(const[n,list]of TPL.entries())for(const im of list){
     let shape=T[n+1][3];
     for(let o=0;o<4;o++){
       if(o)shape=turn(shape);
@@ -358,6 +364,7 @@ function match(closed,crown){
       const x=c.getContext('2d',{willReadFrequently:true});x.translate(c.width/2,c.height/2);x.rotate(o*Math.PI/2);x.drawImage(im,-im.width/2,-im.height/2);
       const tp=shape.map(([a,b])=>x.getImageData(b*C,a*C,C,C).data);
       for(let k=0;k<M*N;k++){
+        await breathe();
         const cells=shape.map(([a,b])=>(k/N|0)+a<M&&k%N+b<N?((k/N|0)+a)*N+k%N+b:-1);
         if(cells.some(v=>v<0||crown.has(v)||empty.has(v)))continue;
         const vis=cells.map((v,i)=>[v,i]).filter(([v])=>scr[v]);
@@ -378,10 +385,15 @@ function match(closed,crown){
         if(best<40)cand.push({t:n+1,cells,o,score:best});
       }
     }
-  }));
+  }
   return cand.sort((a,b)=>a.score-b.score);
 }
-function read(quiet){
+async function read(quiet){
+  if(quiet===true)return scan(true);
+  busy('Đang đọc ảnh, vui lòng đợi…');
+  try{await pause();await scan()}finally{busy('')}
+}
+async function scan(quiet){
   tune();
   items=[];empty.clear();seen=new Map();$('cropper').hidden=true;
   const w=(box[2]-box[0])*img.width/N,h=(box[3]-box[1])*img.height/M;
@@ -410,7 +422,7 @@ function read(quiet){
   }
   lastClosed=closed;fresh=true;opened=new Set([...Array(M*N).keys()].filter(k=>!closed.has(k)));
   const taken=new Set();let found=0;
-  for(const c of match(closed,crown)){
+  for(const c of await match(closed,crown)){
     if(c.cells.some(v=>taken.has(v)))continue;
     c.cells.forEach(v=>{taken.add(v);empty.delete(v);seen.delete(v)});
     items.push({t:c.t,cells:c.cells,r:c.o});found++;
@@ -480,21 +492,34 @@ function turnKey(t,r){
   });
   return SAME[t][r];
 }
+// mô tả sẵn từng ô của mỗi bản đồ để so sánh nhanh
+const CODE=new WeakMap();
+function codes(h){
+  let m=CODE.get(h);
+  if(m)return m;
+  m=new Map();
+  for(const i of h.items){
+    const r=Math.min(...i.cells.map(v=>v/h.N|0)),c=Math.min(...i.cells.map(v=>v%h.N)),rel=v=>[(v/h.N|0)-r,v%h.N-c];
+    const shape=i.cells.map(v=>rel(v).join('.')).sort().join();
+    for(const k of i.cells)m.set(k,{t:i.t,r:i.r,p:i.t+':'+rel(k)+':'+shape});
+  }
+  CODE.set(h,m);return m;
+}
 // hai ô trùng nhau: cùng vật, cùng mảnh, cùng góc xoay
 function sameCell(a,b,k){
-  const x=a.items.find(i=>i.cells.includes(k)),y=b.items.find(i=>i.cells.includes(k));
+  const x=codes(a).get(k),y=codes(b).get(k);
   if(!x||!y)return!x&&!y;
-  const part=i=>{const r=Math.min(...i.cells.map(v=>v/N|0)),c=Math.min(...i.cells.map(v=>v%N));return[(k/N|0)-r,k%N-c,...i.cells.map(v=>((v/N|0)-r)+'.'+(v%N-c)).sort()].join()};
-  return x.t===y.t&&part(x)===part(y)&&(x.r==null||y.r==null||turnKey(x.t,x.r)===turnKey(y.t,y.r));
+  return x.p===y.p&&(x.r==null||y.r==null||turnKey(x.t,x.r)===turnKey(y.t,y.r));
 }
 const REFMIN=100,MINTHINGS=3;
 // tham chiếu chính: mở từ 100 ô; phụ: mở trên 50% số ô
 const kind=h=>{const n=kn(h).length;return n>=REFMIN?'chính':n>h.M*h.N/2?'phụ':''};
 const needCells=h=>kind(h)=='chính'?3:5;
 const tierOf=n=>Math.min(5,n);
-const full=h=>new Set([...(h.o||[]),...(h.e||[]),...h.items.flatMap(i=>i.cells)]);
+const FULL=new WeakMap();
+const full=h=>{let f=FULL.get(h);if(!f)FULL.set(h,f=new Set([...(h.o||[]),...(h.e||[]),...h.items.flatMap(i=>i.cells)]));return f};
 function matches(){
-  const now={items},obs=[...opened];
+  const now={items,N},obs=[...opened];
   return history.filter(h=>h.M==M&&h.N==N).map(h=>{
     const known=full(h),things=new Set();let found=0;
     if(!kind(h))return null;
@@ -618,7 +643,7 @@ function compare(a,b){
   for(const k of ka){
     if(!kb.has(k))continue;
     common++;
-    if(!sameCell(a,b,k))diff++;else if(small.has(k)&&what(a,k)>=0){cells++;things.add(a.items.findIndex(i=>i.cells.includes(k)))}
+    if(!sameCell(a,b,k)){if(++diff>6)break}else if(small.has(k)&&what(a,k)>=0){cells++;things.add(a.items.findIndex(i=>i.cells.includes(k)))}
   }
   const enough=kind(a)&&kind(b)||common>=.8*Math.min(ka.size,kb.size),sized=a.M==b.M&&a.N==b.N;
   return{diff:!sized||diff>0,same:sized&&!diff&&(sig(a)==sig(b)||enough&&things.size>=MINTHINGS&&cells>=Math.max(needCells(a),needCells(b))),near:sized&&diff>0&&common>=80&&diff<=common*.05};
@@ -646,7 +671,7 @@ function merge(a,b){
     const x=list.find(x=>x.cells.some(k=>i.cells.includes(k)));
     if(!x)list.push({...i});else if(x.r==null&&i.r!=null)x.r=i.r;
   }
-  Object.assign(a,{o,e,items:list});
+  Object.assign(a,{o,e,items:list});FULL.delete(a);CODE.delete(a);
 }
 // gộp mọi bản trùng; bản khớp nhiều bản khác nhau thì để riêng
 function tidy(){
@@ -707,15 +732,15 @@ $('bulk').onchange=async e=>{
   if(!files.length)return;
   const keep={M,N,items,empty:[...empty],seen,opened,img,box,fresh,lastClosed,REF},before=history.length;
   const count={new:0,over:0,dup:0,bad:0},lines=[];
-  document.body.inert=true;$('report').textContent='';
+  $('report').textContent='';
   for(const[n,f]of files.entries()){
-    $('prog').textContent=`Đang đọc ảnh ${n+1}/${files.length}…`;
+    $('prog').textContent=`Đang đọc ảnh ${n+1}/${files.length}…`;busy($('prog').textContent);
     await new Promise(r=>setTimeout(r,30));
     let text;
     try{
       img=await openImage(f);box=keep.box;
       if(!locate())throw'không tìm được lưới, hãy đọc riêng ảnh này và chỉnh khung';
-      read(true);
+      await read(true);
       const h=snapshot(),known=kn(h).length;
       if(!kind(h)||h.items.length<MINTHINGS)throw`không lưu, chỉ đọc được ${known} ô, ${h.items.length} vật (${seen.size} ô chưa nhận ra)`;
       const r=addMap(h);count[r.type]++;
@@ -728,7 +753,7 @@ $('bulk').onchange=async e=>{
   $('prog').textContent=`Xong ${files.length} ảnh: thêm mới ${count.new}, gộp thêm ô ${count.over}, trùng ${count.dup}, không lưu ${count.bad}. Số bản đồ: ${before} → ${history.length}. ${totals()}`+(saved?'':' Không ghi được vào trình duyệt, hãy bấm Xuất dữ liệu.');
   lines.forEach(t=>{const p=document.createElement('p');p.textContent=t;$('report').appendChild(p)});
   if(img)cv.getContext('2d').drawImage((cv.width=img.width,cv.height=img.height,img),0,0);
-  document.body.inert=false;listMaps();draw();
+  busy('');listMaps();draw();
 };
 $('exp').onclick=async()=>{
   const data=JSON.stringify({history,art,box,stat3:stat});
@@ -736,12 +761,18 @@ $('exp').onclick=async()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download='khobau.json';a.click();
 };
 $('imp').onchange=async e=>{
+  if(!e.target.files[0])return;
+  busy('Đang đọc file…');
   try{
+    await pause();
     const d=JSON.parse(await e.target.files[0].text()),list=Array.isArray(d)?d:d.history;
     if(!Array.isArray(list))throw 0;
     const good=list.map(clean).filter(Boolean),bad=list.length-good.length;
     const count={new:0,over:0,dup:0};let dropped=0;
-    for(const h of good){const r=addMap({...h});count[r.type]++;dropped+=r.dropped}
+    for(const[n,h]of good.entries()){
+      if(performance.now()-tick>30){busy(`Đang nhập bản đồ ${n+1}/${good.length}…`);await breathe()}
+      const r=addMap({...h});count[r.type]++;dropped+=r.dropped;
+    }
     store();listMaps();
     for(const t of[3,4,5])if(d.stat3&&d.stat3[t]&&d.stat3[t][1]>stat[t][1])stat[t]=d.stat3[t];
     saveStat();
@@ -749,7 +780,7 @@ $('imp').onchange=async e=>{
     if(!box&&d.box)box=d.box;
     saveArt();draw();$('msg').textContent=`Nhập xong ${list.length} bản trong file: lỗi nên bỏ qua ${bad}, thêm mới ${count.new}, gộp thêm ô ${count.over}, trùng ${count.dup}, gộp bản cũ ${dropped}. ${totals()}`;
   }catch(err){$('msg').textContent='Không đọc được file. Hãy chọn file đã xuất từ công cụ này.'}
-  e.target.value='';
+  busy('');e.target.value='';
 };
 const startGone=tidy();
 if(startGone.length){store();$('hint').textContent=tidyText(startGone)+'.'}
