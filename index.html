@@ -44,31 +44,41 @@ body:has(#pick:not([hidden])){padding-bottom:56vh}
 </head>
 <body>
 <h1>Dò kho báu</h1>
-<div id="refbar" aria-live="polite" style="position:sticky;top:env(safe-area-inset-top,0);z-index:5;background:var(--cell);border:1px solid var(--line);border-radius:4px;padding:5px 8px;font-weight:700"></div>
-<div class="row" hidden>Hàng <input id="m" type="number" value="12" min="3" max="16"> Cột <input id="n" type="number" value="10" min="3" max="12"></div>
-<p>Số vương miện mỗi bản đồ. Số lượng vật khác được ước tính từ các ván đã lưu.</p>
-<div class="row" id="counts"></div>
-<p>Bấm vào một ô, chọn vật, xoay cho đúng hướng rồi bấm vào <b>mảnh</b> đang thấy ở ô đó. Bấm vào vật đã đặt để gỡ.</p>
-<div class="row"><label>Xem % <select id="mode"><option value="crown">có vương miện</option><option value="any">có vật bất kỳ</option></select></label></div>
+<!-- 1. Nhập ảnh, tải lên -->
 <p><b>Nhập bằng ảnh:</b> chụp màn hình, sao chép (Ctrl+C) rồi bấm Ctrl+V tại đây. <label>Hoặc chọn ảnh <input id="file" type="file" accept="image/*" multiple></label> <button id="recal">Chỉnh khung</button></p>
+<div id="cropper" hidden><p><button class="shutcrop">Đóng</button></p><p>Kéo khung hoặc bốn nút tròn cho khớp mép ngoài của các ô, rồi bấm “Đọc ảnh trong khung này”.</p><div id="wrap"><canvas id="cv"></canvas><div id="frame"><i data-h="lt"></i><i data-h="rt"></i><i data-h="lb"></i><i data-h="rb"></i></div></div><div class="row" id="nudge"></div><p><button id="std">Khung 12×10 chuẩn</button> <button id="ok">Đọc ảnh trong khung này</button> <button class="shutcrop">Đóng</button></p></div>
+<!-- 2. Kết quả -->
 <p id="hint" aria-live="polite"></p>
-<details id="bulkbox"><summary><b>Nạp hàng loạt bản đồ đã mở trên 50%</b></summary>
+<div id="found" role="status" hidden style="background:var(--cell);border:2px solid var(--ink);border-radius:6px;padding:8px 10px;margin-bottom:8px;font-weight:700"></div>
+<p id="msg" aria-live="polite"></p>
+<p id="refbar" aria-live="polite"></p>
+<div class="row"><label>Xem % <select id="mode"><option value="crown">có vương miện</option><option value="any">có vật bất kỳ</option></select></label></div>
+<div id="grid"></div>
+<!-- 3. Sửa lỗi đọc ảnh, cập nhật -->
+<div class="row"><button id="save">Lưu ván này</button><button id="clear">Ván mới</button></div>
+<p><label><input type="checkbox" id="auto" checked> Học hình từ ảnh khi lưu (hãy sửa lỗi trước khi lưu)</label></p>
+<p id="notice" role="status"></p>
+<details id="bulkbox"><summary><b>Cập nhật dữ liệu bản đồ</b></summary>
+<p><b>Nạp hàng loạt bản đồ đã mở trên 50%</b></p>
 <p>Chọn nhiều ảnh cùng lúc, công cụ tự đọc và lưu. Ảnh đọc được từ 100 ô là tham chiếu chính, trên 50% số ô là tham chiếu phụ, ít hơn thì không lưu.</p>
 <p><input id="bulk" type="file" accept="image/*" multiple aria-label="Chọn nhiều ảnh bản đồ"></p>
-<p id="prog" aria-live="polite"></p><div id="report"></div></details>
-<details><summary><b>Danh sách bản đồ đã lưu</b></summary><div id="maps"></div></details>
-<div id="busy" role="status" hidden style="position:fixed;left:16px;right:16px;top:40%;z-index:30;padding:14px;text-align:center;font-weight:700;background:var(--cell);border:2px solid var(--line);border-radius:6px"></div>
-<div id="cropper" hidden><p><button class="shutcrop">Đóng</button></p><div id="wrap"><canvas id="cv"></canvas><div id="frame"><i data-h="lt"></i><i data-h="rt"></i><i data-h="lb"></i><i data-h="rb"></i></div></div><div class="row" id="nudge"></div><p><button id="std">Khung 12×10 chuẩn</button> <button id="ok">Đọc ảnh trong khung này</button> <button class="shutcrop">Đóng</button></p></div>
-<p>Ô nổi có số %: chưa mở. Ô cam viền đứt: chưa mở, đoán có vật. Ô phẳng màu đậm: đã mở (✕ là ô trống 1×1).</p>
-<div id="grid"></div>
+<p id="prog" aria-live="polite"></p><div id="report"></div>
+<p><b>Sao lưu và khôi phục (file JSON)</b></p>
+<div class="row"><label>Nhập dữ liệu (.json) <input id="imp" type="file" accept=".json"></label><button id="exp">Xuất dữ liệu</button></div>
+</details>
 <details id="upd"><summary><b>Cập nhật hình ảnh</b> (khi công cụ nhận sai)</summary>
 <p>Cách dễ nhất: đọc ảnh, sửa các vật cho đúng rồi bấm <button id="learn">Học hình từ ảnh này</button> <button id="again">Đọc lại ảnh</button></p>
 <p>Hoặc tải ảnh đã cắt sát khung cho từng loại, đúng hướng như hình mẫu đang hiện.</p>
 <div id="lib"></div><p><button id="def">Khôi phục hình gốc</button></p></details>
-<div id="pick" hidden><div class="row" id="tools"></div><div class="row"><button id="rot">Xoay</button><button id="close">Đóng</button></div><div class="row"><span>Dùng ô đang chọn trong ảnh làm mẫu:</span><button id="stile">ô chưa mở</button><button id="sbg">ô trống</button></div><div id="pieces"></div></div>
-<p id="msg" aria-live="polite"></p>
-<p><label><input type="checkbox" id="auto" checked> Học hình từ ảnh khi lưu (hãy sửa lỗi trước khi lưu)</label></p>
-<div class="row"><button id="save">Lưu ván này</button><button id="clear">Ván mới</button><button id="exp">Xuất dữ liệu</button><label>Nhập <input id="imp" type="file" accept=".json"></label></div>
+<details><summary><b>Danh sách bản đồ đã lưu</b></summary><div id="maps"></div></details>
+<p>Ô nổi có số %: chưa mở. Ô cam viền đứt: chưa mở, đoán có vật. Ô phẳng màu đậm: đã mở (✕ là ô trống 1×1).</p>
+<p>Bấm vào một ô, chọn vật, xoay cho đúng hướng rồi bấm vào <b>mảnh</b> đang thấy ở ô đó. Bấm vào vật đã đặt để gỡ.</p>
+<p>Số vương miện mỗi bản đồ. Số lượng vật khác được ước tính từ các ván đã lưu.</p>
+<div class="row" id="counts"></div>
+<div class="row" hidden>Hàng <input id="m" type="number" value="12" min="3" max="16"> Cột <input id="n" type="number" value="10" min="3" max="12"></div>
+<div id="busy" role="status" hidden style="position:fixed;left:16px;right:16px;top:40%;z-index:30;padding:14px;text-align:center;font-weight:700;background:var(--cell);border:2px solid var(--line);border-radius:6px"></div>
+<div id="toast" role="alert" hidden style="position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:40;padding:12px;text-align:center;font-weight:700;background:var(--cell);border:2px solid var(--ink);border-radius:6px"></div>
+<div id="pick" hidden><p id="pickfound" hidden style="margin:0 0 6px;font-weight:700"></p><div class="row" id="tools"></div><div class="row"><button id="rot">Xoay</button><button id="close">Đóng</button></div><div class="row"><span>Dùng ô đang chọn trong ảnh làm mẫu:</span><button id="stile">ô chưa mở</button><button id="sbg">ô trống</button></div><div id="pieces"></div></div>
 <script>
 const $=id=>document.getElementById(id);
 // ký hiệu, tên, số lượng, các ô [hàng,cột]
@@ -295,7 +305,7 @@ function setColor(key,src,sx,sy,w,h){
 function addArt(key,c){art[key]=[...(art[key]||[]),c.toDataURL('image/jpeg',.85)].slice(-3)}
 function saveArt(){
   try{localStorage.setItem('khobau-hinh',JSON.stringify(art))}catch(e){}
-  refresh();$('hint').textContent='Đã cập nhật hình. Bấm “Đọc lại ảnh” để áp dụng.';
+  refresh();$('notice').textContent='Đã cập nhật hình. Bấm “Đọc lại ảnh” để áp dụng.';
 }
 function turned(im,o){
   const c=document.createElement('canvas'),q=o%2;c.width=q?im.height:im.width;c.height=q?im.width:im.height;
@@ -331,7 +341,7 @@ function learn(){
     const cut=document.createElement('canvas');cut.width=w;cut.height=h;cut.getContext('2d').drawImage(G,c*32,r*32,w,h,0,0,w,h);
     addArt(it.t,turned(cut,(4-best.o)%4));count++;
   }
-  saveArt();$('hint').textContent=`Đã học ${count} hình.`;
+  saveArt();$('notice').textContent=`Đã học ${count} hình.`;
 }
 refresh();
 $('learn').onclick=learn;
@@ -347,6 +357,9 @@ $('def').onclick=()=>{art={};saveArt()};
 let tick=0;
 const pause=()=>new Promise(r=>setTimeout(r)),breathe=async()=>{if(performance.now()-tick>30){await pause();tick=performance.now()}};
 const busy=t=>{$('busy').hidden=!t;$('busy').textContent=t||'';document.body.inert=!!t};
+let toastTimer;
+function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,8000)}
+$('toast').onclick=()=>$('toast').hidden=true;
 async function match(closed,crown){
   const C=32,G=document.createElement('canvas');G.width=N*C;G.height=M*C;
   const g=G.getContext('2d',{willReadFrequently:true});
@@ -540,6 +553,7 @@ function check(){
   stat[pred.tier][1]++;if(what({items},k)===0)stat[pred.tier][0]++;
   pred.done=true;saveStat();
 }
+let hits=[];
 function probs(){
   const u=used(),free=k=>!u.has(k)&&!empty.has(k),size=M*N;
   const placed=t=>items.filter(i=>i.t==t).length;
@@ -581,7 +595,7 @@ function probs(){
     out.forEach((v,k)=>{if(v!=null)out[k]=stuck.has(k)?Math.max(v,high):v*scale});
   }
   check();
-  const cands=matches();matched=cands.length;
+  const cands=matches();matched=cands.length;hits=cands;
   if(matched){
     things=Math.min(...cands.map(c=>c.n));
     const tier=tierOf(things),r=trust(tier),sure=[];
@@ -623,7 +637,9 @@ function draw(){
     if(k===sel)b.style.outline='3px dashed var(--ink)';
     b.onclick=()=>click(k);g.appendChild(b);
   });
-  $('msg').textContent=`${samples>=50?'Ước lượng từ '+samples+' cách xếp thử.':'Ít cách xếp khớp, đang dùng cách ước lượng đơn giản.'} Đã lưu ${history.filter(h=>h.M==M&&h.N==N).length} ván cỡ này.`+(matched?` Khớp bản đồ số ${cands.map(c=>c.h.id).join(', ')}, dựa trên ${things} ô đã mở trùng. Độ tin thư viện ${Math.round(trust(tierOf(things))*100)}% (đã kiểm chứng ${stat[tierOf(things)][1]} lần).`:'');
+  const text=matched?`Tìm thấy bản đồ trùng: ${hits.map(c=>`Bản đồ số ${c.h.id} (${kind(c.h)}, ${c.n} ô trùng)`).join(', ')}`:'';
+  for(const id of['found','pickfound']){$(id).textContent=text;$(id).hidden=!text}
+  $('msg').textContent=`${samples>=50?'Ước lượng từ '+samples+' cách xếp thử.':'Ít cách xếp khớp, đang dùng cách ước lượng đơn giản.'} Đã lưu ${history.filter(h=>h.M==M&&h.N==N).length} ván cỡ này.`+(matched?` Độ tin thư viện ${Math.round(trust(tierOf(things))*100)}% (đã kiểm chứng ${stat[tierOf(things)][1]} lần).`:'');
 }
 function reset(){M=Math.min(16,Math.max(3,+$('m').value|0));N=Math.min(12,Math.max(3,+$('n').value|0));items=[];empty.clear();seen.clear();opened.clear();pred=null;fresh=false;shut()}
 $('m').onchange=$('n').onchange=()=>{reset();frame()};$('clear').onclick=reset;
@@ -723,7 +739,7 @@ $('save').onclick=()=>{
   if(fresh&&$('auto').checked)learn();
   const r=addMap(h),saved=store();
   listMaps();reset();
-  $('msg').textContent=`${r.text}. ${refText(r.id)} ${totals()}`+(saved?'':' Không ghi được vào trình duyệt, hãy bấm Xuất dữ liệu.')+(queue.length?` Còn ${queue.length} ảnh chờ.`:'');
+  $('notice').textContent=`${r.text}. ${refText(r.id)} ${totals()}`+(saved?'':' Không ghi được vào trình duyệt, hãy bấm Xuất dữ liệu.')+(queue.length?` Còn ${queue.length} ảnh chờ.`:'');
   if(queue.length)load(queue.shift());
 };
 const openImage=f=>new Promise((ok,no)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{URL.revokeObjectURL(u);ok(i)};i.onerror=no;i.src=u});
@@ -753,11 +769,11 @@ $('bulk').onchange=async e=>{
   $('prog').textContent=`Xong ${files.length} ảnh: thêm mới ${count.new}, gộp thêm ô ${count.over}, trùng ${count.dup}, không lưu ${count.bad}. Số bản đồ: ${before} → ${history.length}. ${totals()}`+(saved?'':' Không ghi được vào trình duyệt, hãy bấm Xuất dữ liệu.');
   lines.forEach(t=>{const p=document.createElement('p');p.textContent=t;$('report').appendChild(p)});
   if(img)cv.getContext('2d').drawImage((cv.width=img.width,cv.height=img.height,img),0,0);
-  busy('');listMaps();draw();
+  busy('');listMaps();draw();toast($('prog').textContent);
 };
 $('exp').onclick=async()=>{
   const data=JSON.stringify({history,art,box,stat3:stat});
-  if(window.claude&&claude.use){const d=await claude.use('downloads');if(d){try{await d.save({filename:'khobau.json',data})}catch(e){$('msg').textContent='Chưa lưu được file.'}return}}
+  if(window.claude&&claude.use){const d=await claude.use('downloads');if(d){try{await d.save({filename:'khobau.json',data})}catch(e){$('notice').textContent='Chưa lưu được file.'}return}}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download='khobau.json';a.click();
 };
 $('imp').onchange=async e=>{
@@ -778,13 +794,17 @@ $('imp').onchange=async e=>{
     saveStat();
     for(const[k,v]of Object.entries(d.art||{}))art[k]=Array.isArray(v)&&!isNaN(k)?[...new Set([...(art[k]||[]),...v])].slice(-3):v;
     if(!box&&d.box)box=d.box;
-    saveArt();draw();$('msg').textContent=`Nhập xong ${list.length} bản trong file: lỗi nên bỏ qua ${bad}, thêm mới ${count.new}, gộp thêm ô ${count.over}, trùng ${count.dup}, gộp bản cũ ${dropped}. ${totals()}`;
-  }catch(err){$('msg').textContent='Không đọc được file. Hãy chọn file đã xuất từ công cụ này.'}
+    saveArt();draw();$('notice').textContent=`Nhập xong ${list.length} bản trong file: lỗi nên bỏ qua ${bad}, thêm mới ${count.new}, gộp thêm ô ${count.over}, trùng ${count.dup}, gộp bản cũ ${dropped}. ${totals()}`;
+    toast(`✅ Đã xử lý thành công file JSON: ${list.length-bad} bản hợp lệ${bad?`, ${bad} bản lỗi bị bỏ qua`:''}. ${totals()}`);
+  }catch(err){$('notice').textContent='Không đọc được file. Hãy chọn file đã xuất từ công cụ này.';toast('⚠️ Không đọc được file. Hãy chọn file đã xuất từ công cụ này.')}
   busy('');e.target.value='';
 };
-const startGone=tidy();
-if(startGone.length){store();$('hint').textContent=tidyText(startGone)+'.'}
-listMaps();draw();
+listMaps();
+Promise.all(BASE.map(b=>b.decode().catch(()=>{}))).then(()=>{
+  const gone=tidy();
+  if(gone.length){store();$('notice').textContent=tidyText(gone)+'.'}
+  listMaps();draw();
+});
 </script>
 </body>
 </html>
