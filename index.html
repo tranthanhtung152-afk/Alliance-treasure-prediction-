@@ -64,13 +64,13 @@ body:has(#pick:not([hidden])){padding-bottom:56vh}
 <p><input id="bulk" type="file" accept="image/*" multiple aria-label="Chọn nhiều ảnh bản đồ"></p>
 <p id="prog" aria-live="polite"></p><div id="report"></div>
 <p><b>Sao lưu và khôi phục (file JSON)</b></p>
-<div class="row"><label>Nhập dữ liệu (.json) <input id="imp" type="file" accept=".json"></label><button id="exp">Xuất dữ liệu</button></div>
+<div class="row"><label>Nhập dữ liệu (.json) <input id="imp" type="file" accept=".json" multiple></label><button id="exp">Xuất dữ liệu</button></div>
 </details>
 <details id="upd"><summary><b>Cập nhật hình ảnh</b> (khi công cụ nhận sai)</summary>
 <p>Cách dễ nhất: đọc ảnh, sửa các vật cho đúng rồi bấm <button id="learn">Học hình từ ảnh này</button> <button id="again">Đọc lại ảnh</button></p>
 <p>Hoặc tải ảnh đã cắt sát khung cho từng loại, đúng hướng như hình mẫu đang hiện.</p>
 <div id="lib"></div><p><button id="def">Khôi phục hình gốc</button></p></details>
-<details><summary><b>Danh sách bản đồ đã lưu</b></summary><div id="maps"></div></details>
+<details><summary><b>Danh sách bản đồ đã lưu</b></summary><p><label>Tìm theo số bản đồ <input id="find" type="number" min="1" inputmode="numeric"></label> <button id="undo" hidden></button></p><div id="maps"></div></details>
 <p>Ô nổi có số %: chưa mở. Ô cam viền đứt: chưa mở, đoán có vật. Ô phẳng màu đậm: đã mở (✕ là ô trống 1×1).</p>
 <p>Bấm vào một ô, chọn vật, xoay cho đúng hướng rồi bấm vào <b>mảnh</b> đang thấy ở ô đó. Bấm vào vật đã đặt để gỡ.</p>
 <p>Số vương miện mỗi bản đồ. Số lượng vật khác được ước tính từ các ván đã lưu.</p>
@@ -212,9 +212,10 @@ function locate(){
 }
 function auto(){if(locate())read();else ask()}
 function load(blob){
+  setEditing(null);
   const i=new Image();
   i.onload=()=>{img=i;fresh=false;cv.width=i.width;cv.height=i.height;cv.getContext('2d').drawImage(i,0,0);$('hint').textContent='Đang nhận dạng, vui lòng đợi…';setTimeout(auto,50)};
-  i.onerror=()=>$('hint').textContent='Không đọc được ảnh này.';
+  i.onerror=()=>{$('hint').textContent='Không đọc được ảnh này, đã bỏ qua.';if(queue.length)load(queue.shift())};
   i.src=URL.createObjectURL(blob);
 }
 let crop=[.05,.2,.95,.8],drag=null;
@@ -245,7 +246,7 @@ $('frame').onpointerup=$('frame').onpointercancel=()=>drag=null;
   const b=document.createElement('button');b.textContent=name;
   b.onclick=()=>{crop=crop.map((v,i)=>Math.min(1,Math.max(0,v+d[i]*3/(i%2?img.height:img.width))));frame()};$('nudge').appendChild(b);
 });
-$('std').onclick=()=>{M=12;N=10;$('m').value=M;$('n').value=N;items=[];empty.clear();seen.clear();crop=[54/1189,757/2576,1136/1189,2057/2576];frame();draw()};
+$('std').onclick=()=>{setEditing(null);M=12;N=10;$('m').value=M;$('n').value=N;items=[];empty.clear();seen.clear();crop=[54/1189,757/2576,1136/1189,2057/2576];frame();draw()};
 $('ok').onclick=()=>{
   if(!img)return;box=[...crop];
   try{localStorage.setItem('khobau-goc',JSON.stringify(box))}catch(e){}
@@ -537,7 +538,7 @@ function matches(){
     const known=full(h),things=new Set();let found=0;
     if(!kind(h))return null;
     for(const k of obs){
-      if(!known.has(k))continue;
+      if(!known.has(k)||(!empty.has(k)&&what(now,k)<0))continue;
       if(!sameCell(now,h,k))return null;
       if(what(now,k)>=0){found++;things.add(items.findIndex(i=>i.cells.includes(k)))}
     }
@@ -594,7 +595,7 @@ function probs(){
     const scale=stuck.size&&rest?Math.min(1,want/rest):1;
     out.forEach((v,k)=>{if(v!=null)out[k]=stuck.has(k)?Math.max(v,high):v*scale});
   }
-  check();
+  if(editing==null)check();
   const cands=matches();matched=cands.length;hits=cands;
   if(matched){
     things=Math.min(...cands.map(c=>c.n));
@@ -608,7 +609,7 @@ function probs(){
       if(f==1&&$('mode').value=='crown')sure.push(k);
       stuck.delete(k);
     });
-    if(sure.length&&!(pred&&pred.done))pred={tier,cells:sure,snap:[...opened].map(k=>[k,what({items},k)])};
+    if(editing==null&&sure.length&&!(pred&&pred.done))pred={tier,cells:sure,snap:[...opened].map(k=>[k,what({items},k)])};
   }
   return out;
 }
@@ -641,7 +642,7 @@ function draw(){
   for(const id of['found','pickfound']){$(id).textContent=text;$(id).hidden=!text}
   $('msg').textContent=`${samples>=50?'Ước lượng từ '+samples+' cách xếp thử.':'Ít cách xếp khớp, đang dùng cách ước lượng đơn giản.'} Đã lưu ${history.filter(h=>h.M==M&&h.N==N).length} ván cỡ này.`+(matched?` Độ tin thư viện ${Math.round(trust(tierOf(things))*100)}% (đã kiểm chứng ${stat[tierOf(things)][1]} lần).`:'');
 }
-function reset(){M=Math.min(16,Math.max(3,+$('m').value|0));N=Math.min(12,Math.max(3,+$('n').value|0));items=[];empty.clear();seen.clear();opened.clear();pred=null;fresh=false;shut()}
+function reset(){setEditing(null);M=Math.min(16,Math.max(3,+$('m').value|0));N=Math.min(12,Math.max(3,+$('n').value|0));items=[];empty.clear();seen.clear();opened.clear();pred=null;fresh=false;shut()}
 $('m').onchange=$('n').onchange=()=>{reset();frame()};$('clear').onclick=reset;
 $('mode').onchange=draw;
 $('rot').onclick=()=>{rot++;picker()};
@@ -729,18 +730,54 @@ const totals=()=>`Tổng cộng ${history.length} bản đồ, trong đó ${hist
 function listMaps(){
   const n=k=>history.filter(h=>kind(h)==k).length;
   $('refbar').textContent=`Bản đồ tham chiếu: ${n('chính')} chính, ${n('phụ')} phụ`;
-  $('maps').innerHTML=[...history].sort((a,b)=>a.id-b.id).map(h=>`<div>Bản đồ số ${+h.id}: ${kn(h).length} ô đã mở${kind(h)?', tham chiếu '+kind(h):''}</div>`).join('')||'<p>Chưa có bản đồ nào.</p>';
+  const q=$('find').value.trim();
+  const all=history.filter(h=>!q||String(h.id).startsWith(q)).sort((a,b)=>(String(b.id)===q)-(String(a.id)===q)||a.id-b.id);
+  $('maps').innerHTML=all.slice(0,50).map(h=>`<div style="display:flex;gap:6px;align-items:center;margin:4px 0"><span style="flex:1">Bản đồ số ${+h.id}: ${kn(h).length} ô đã mở${kind(h)?', tham chiếu '+kind(h):''}</span><button data-edit="${+h.id}">Sửa</button><button data-del="${+h.id}">Xoá</button></div>`).join('')+(all.length>50?`<p>Đang hiện 50/${all.length} bản. Nhập số để tìm.</p>`:'')||`<p>${q?'Không có bản đồ số này.':'Chưa có bản đồ nào.'}</p>`;
 }
 // ô chưa nhận ra hình thì không tính là đã biết
-const snapshot=()=>({M,N,items:[...items],e:[...empty],o:[...opened].filter(k=>!seen.has(k))});
+const snapshot=()=>({M,N,items:[...items],e:[...empty],o:[...opened].filter(k=>!seen.has(k)&&(empty.has(k)||items.some(i=>i.cells.includes(k))))});
 $('save').onclick=()=>{
   if(!items.length)return;
   const h=snapshot();
+  const old=editing==null?-1:history.findIndex(p=>p.id===editing);
+  if(old>=0){
+    const x=clean({...h,id:editing});if(!x){toast('Bản đồ có vật không hợp lệ, chưa lưu.');return}
+    history[old]=x;const ok=store(),id=editing;pred=null;reset();listMaps();
+    $('notice').textContent=`Đã lưu chỉnh sửa bản đồ số ${id}.`+(ok?'':' Không ghi được vào trình duyệt, hãy bấm Xuất dữ liệu.');return;
+  }
   if(fresh&&$('auto').checked)learn();
   const r=addMap(h),saved=store();
   listMaps();reset();
   $('notice').textContent=`${r.text}. ${refText(r.id)} ${totals()}`+(saved?'':' Không ghi được vào trình duyệt, hãy bấm Xuất dữ liệu.')+(queue.length?` Còn ${queue.length} ảnh chờ.`:'');
   if(queue.length)load(queue.shift());
+};
+let editing=null,removed=null;
+function setEditing(id){editing=id;$('save').textContent=id==null?saveLabel:`Lưu chỉnh sửa bản đồ số ${id}`}
+const saveLabel=$('save').textContent;
+function editMap(h){
+  M=h.M;N=h.N;$('m').value=M;$('n').value=N;
+  items=h.items.map(i=>({...i,cells:[...i.cells]}));empty=new Set(h.e||[]);opened=new Set(kn(h));seen=new Map();
+  img=null;cv.width=cv.height=0;fresh=false;pred=null;sel=null;$('pick').hidden=true;$('cropper').hidden=true;
+  setEditing(h.id);draw();
+  $('notice').textContent=`Đang sửa bản đồ số ${h.id}. Sửa trên lưới rồi bấm “Lưu chỉnh sửa”, hoặc “Ván mới” để huỷ.`;
+  $('grid').scrollIntoView({block:'center'});
+}
+$('find').oninput=listMaps;
+$('maps').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const id=+(b.dataset.edit||b.dataset.del),h=history.find(p=>p.id===id);if(!h)return;
+  if(b.dataset.edit)return editMap(h);
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Bấm lần nữa để xoá';setTimeout(()=>{delete b.dataset.sure;b.textContent='Xoá'},4000);return}
+  history=history.filter(p=>p!==h);removed=h;pred=null;
+  const saved=store();
+  if(editing===id)reset();else draw();
+  listMaps();$('undo').hidden=false;$('undo').textContent=`Hoàn tác xoá bản đồ số ${id}`;
+  toast(saved?`Đã xoá bản đồ số ${id}.`:'Chưa ghi được vào trình duyệt, hãy bấm Xuất dữ liệu.');
+};
+$('undo').onclick=()=>{
+  if(!removed)return;
+  if(history.some(p=>p.id===removed.id))removed.id=nextId();
+  history.push(removed);removed=null;$('undo').hidden=true;store();listMaps();draw();
 };
 const openImage=f=>new Promise((ok,no)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{URL.revokeObjectURL(u);ok(i)};i.onerror=no;i.src=u});
 $('bulk').onchange=async e=>{
@@ -777,27 +814,37 @@ $('exp').onclick=async()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download='khobau.json';a.click();
 };
 $('imp').onchange=async e=>{
-  if(!e.target.files[0])return;
+  const files=[...e.target.files];e.target.value='';
+  if(!files.length)return;
   busy('Đang đọc file…');
+  const before=history.length,count={new:0,over:0,dup:0};let bad=0,skipped=0,artNew=false;
   try{
-    await pause();
-    const d=JSON.parse(await e.target.files[0].text()),list=Array.isArray(d)?d:d.history;
-    if(!Array.isArray(list))throw 0;
-    const good=list.map(clean).filter(Boolean),bad=list.length-good.length;
-    const count={new:0,over:0,dup:0};let dropped=0;
-    for(const[n,h]of good.entries()){
-      if(performance.now()-tick>30){busy(`Đang nhập bản đồ ${n+1}/${good.length}…`);await breathe()}
-      const r=addMap({...h});count[r.type]++;dropped+=r.dropped;
+    for(const f of files){
+      await pause();
+      let d,good=[];
+      try{
+        d=JSON.parse(await f.text());const list=Array.isArray(d)?d:d.history;
+        good=list.map(h=>{try{const x=clean(h);return x&&x.items.length?x:null}catch(e){return null}}).filter(Boolean);
+        bad+=list.length-good.length;
+      }catch(e){}
+      if(!good.length){skipped++;continue}
+      for(const[n,h]of good.entries()){
+        if(performance.now()-tick>30){busy(`Đang nhập bản đồ ${n+1}/${good.length}…`);await breathe()}
+        count[addMap({...h}).type]++;
+      }
+      for(const t of[3,4,5])if(d.stat3&&d.stat3[t]&&d.stat3[t][1]>stat[t][1])stat[t]=d.stat3[t];
+      for(const[k,v]of Object.entries(d.art||{})){art[k]=Array.isArray(v)&&!isNaN(k)?[...new Set([...(art[k]||[]),...v])].slice(-3):v;artNew=true}
+      if(!box&&d.box)box=d.box;
     }
-    store();listMaps();
-    for(const t of[3,4,5])if(d.stat3&&d.stat3[t]&&d.stat3[t][1]>stat[t][1])stat[t]=d.stat3[t];
-    saveStat();
-    for(const[k,v]of Object.entries(d.art||{}))art[k]=Array.isArray(v)&&!isNaN(k)?[...new Set([...(art[k]||[]),...v])].slice(-3):v;
-    if(!box&&d.box)box=d.box;
-    saveArt();draw();$('notice').textContent=`Nhập xong ${list.length} bản trong file: lỗi nên bỏ qua ${bad}, thêm mới ${count.new}, gộp thêm ô ${count.over}, trùng ${count.dup}, gộp bản cũ ${dropped}. ${totals()}`;
-    toast(`✅ Đã xử lý thành công file JSON: ${list.length-bad} bản hợp lệ${bad?`, ${bad} bản lỗi bị bỏ qua`:''}. ${totals()}`);
-  }catch(err){$('notice').textContent='Không đọc được file. Hãy chọn file đã xuất từ công cụ này.';toast('⚠️ Không đọc được file. Hãy chọn file đã xuất từ công cụ này.')}
-  busy('');e.target.value='';
+    const changed=count.new+count.over+count.dup;
+    let text='Không có bản đồ tương thích trong file, đã bỏ qua. Dữ liệu giữ nguyên.';
+    if(changed){
+      if(artNew)saveArt();
+      saveStat();const saved=store();listMaps();draw();
+      text=`Thêm mới ${count.new}, gộp thêm ô ${count.over}, trùng ${count.dup}, bỏ qua ${bad} bản lỗi và ${skipped} file. Số bản đồ: ${before} → ${history.length}.`+(saved?'':' CHƯA lưu được vào trình duyệt, hãy bấm Xuất dữ liệu ngay.');
+    }
+    $('notice').textContent=text;toast(text);
+  }finally{busy('')}
 };
 listMaps();
 Promise.all(BASE.map(b=>b.decode().catch(()=>{}))).then(()=>{
