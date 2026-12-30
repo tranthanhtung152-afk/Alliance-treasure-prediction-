@@ -203,11 +203,88 @@ function detect(){
   return{M:m,N:n,box:[gx/W,gy/H,(gx+n*fx.step)/W,(gy+m*fy.step)/H]};
 }
 function setGrid(b){M=12;N=10;$('m').value=M;$('n').value=N;box=b}
+// dò khung bàn chơi theo màu nền: dùng được cả khi đã mở 100% và với mọi tỷ lệ ảnh
+function detectBoard(){
+  const k=Math.min(1,1200/Math.max(img.width,img.height)),W=Math.round(img.width*k),H=Math.round(img.height*k);
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,W,H);
+  const d=x.getImageData(0,0,W,H).data;
+  const near=(i,r,t)=>Math.abs(d[i*4]-r[0])<t&&Math.abs(d[i*4+1]-r[1])<t&&Math.abs(d[i*4+2]-r[2])<t;
+  for(const tol of[14,10,18]){
+    const mask=new Uint8Array(W*H),done=new Uint8Array(W*H);
+    for(let i=0;i<W*H;i++)mask[i]=near(i,REF.bg,tol)||near(i,REF.tile,22);
+    let best=[];
+    for(let i=0;i<W*H;i++){
+      if(!mask[i]||done[i])continue;
+      const q=[i];done[i]=1;
+      for(let h=0;h<q.length;h++){const p=q[h],px=p%W;for(const n of[px?p-1:-1,px<W-1?p+1:-1,p-W,p+W])if(n>=0&&n<W*H&&mask[n]&&!done[n]){done[n]=1;q.push(n)}}
+      if(q.length>best.length)best=q;
+    }
+    if(best.length<W*H*.08)continue;
+    const cols=new Array(W).fill(0),rows=new Array(H).fill(0);
+    for(const p of best){cols[p%W]++;rows[p/W|0]++}
+    // bỏ các dải viền mỏng: chỉ giữ cột/hàng có đủ điểm nền
+    const ends=a=>{const min=Math.max(...a)*.4;return[a.findIndex(v=>v>min),a.length-[...a].reverse().findIndex(v=>v>min)]};
+    const[L,R]=ends(cols),[T_,B]=ends(rows),ratio=(R-L)/(B-T_);
+    if(Math.abs(ratio-10/12)<.025){const w=R-L,h=B-T_;return snapCrowns([(L+w*.0136)/W,(T_+h*.0106)/H,(R-w*.0027)/W,(B-h*.006)/H])}
+  }
+  return null;
+}
+// trượt hình vương miện mẫu quanh điểm nghi ngờ, trả về tâm ô khớp nhất
+function fitCrown(d,W,H,cx,cy,S){
+  let best={e:30};
+  for(const k of[.94,.97,1,1.03,1.06]){
+    const n=Math.round(S*k),m=Math.round(n*.12);
+    const tp=CROWN.map(im=>{const c=document.createElement('canvas');c.width=c.height=n;const y=c.getContext('2d',{willReadFrequently:true});y.drawImage(im,0,0,n,n);return y.getImageData(0,0,n,n).data});
+    const test=(x0,y0)=>{
+      if(x0<0||y0<0||x0+n>W||y0+n>H)return;
+      for(const t of tp){let e=0,c=0;
+        for(let j=m;j<n-m;j+=2)for(let i=m;i<n-m;i+=2){const p=((y0+j)*W+x0+i)*4,q=(j*n+i)*4;e+=Math.abs(d[p]-t[q])+Math.abs(d[p+1]-t[q+1])+Math.abs(d[p+2]-t[q+2]);c+=3}
+        if(e/c<best.e)best={e:e/c,x:x0+n/2,y:y0+n/2,x0,y0,n};
+      }
+    };
+    const bx=Math.round(cx-n/2),by=Math.round(cy-n/2);
+    for(let y=by-12;y<=by+12;y+=3)for(let x=bx-6;x<=bx+6;x+=3)test(x,y);
+    if(best.n===n){const{x0,y0}=best;for(let y=y0-2;y<=y0+2;y++)for(let x=x0-2;x<=x0+2;x++)test(x,y)}
+  }
+  return best.x===undefined?null:[best.x,best.y];
+}
+// vương miện luôn nằm giữa ô: dùng vị trí của chúng để căn lưới thật khớp
+function snapCrowns(b){
+  const S=40,PAD=20,W=10*S+PAD*2,H=12*S+PAD*2,sx=(b[2]-b[0])*img.width/(10*S),sy=(b[3]-b[1])*img.height/(12*S);
+  const ox=b[0]*img.width-PAD*sx,oy=b[1]*img.height-PAD*sy;
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});
+  x.drawImage(img,ox,oy,W*sx,H*sy,0,0,W,H);
+  const d=x.getImageData(0,0,W,H).data,warm=new Uint8Array(W*H),done=new Uint8Array(W*H),pts=[];
+  const red=i=>d[i*4]>150&&d[i*4+1]<105&&d[i*4+2]<55;
+  for(let i=0;i<W*H;i++)warm[i]=red(i)||d[i*4]>175&&d[i*4+2]<55||d[i*4]>200&&d[i*4+1]>130&&d[i*4+2]<140;
+  for(let i=0;i<W*H;i++){
+    if(!warm[i]||done[i])continue;
+    const q=[i];done[i]=1;let a=W,z=0,e=H,f=0,r=0;
+    for(let h=0;h<q.length;h++){
+      const p=q[h],px=p%W,py=p/W|0;a=Math.min(a,px);z=Math.max(z,px);e=Math.min(e,py);f=Math.max(f,py);r+=red(p);
+      for(const n of[px?p-1:-1,px<W-1?p+1:-1,p-W,p+W])if(n>=0&&n<W*H&&warm[n]&&!done[n]){done[n]=1;q.push(n)}
+    }
+    const w=z-a+1,h=f-e+1;
+    // chỉ nhận vương miện (đỏ cam nhiều), mũi tên vàng bị loại
+    if(w>S*.65&&w<S*.92&&h>S*.45&&h<S&&r>q.length*.2){
+      const cx=(a+z+1)/2,cy=f+1-S*.41,col=Math.round((cx-PAD)/S-.5),row=Math.round((cy-PAD)/S-.5);
+      if(col>=0&&col<10&&row>=0&&row<12)pts.push({u:col+.5,v:row+.5,x:ox+cx*sx,y:oy+cy*sy});
+    }
+  }
+  if(pts.length<4)return b;
+  const avg=k=>pts.reduce((a,p)=>a+p[k],0)/pts.length,mu=avg('u'),mv=avg('v'),mx=avg('x'),my=avg('y');
+  let top=0,bot=0;for(const p of pts){top+=(p.u-mu)*(p.x-mx)+(p.v-mv)*(p.y-my);bot+=(p.u-mu)**2+(p.v-mv)**2}
+  const step=top/bot,x0=mx-mu*step,y0=my-mv*step;
+  return[x0/img.width,y0/img.height,(x0+10*step)/img.width,(y0+12*step)/img.height];
+}
 function locate(){
   tune();
-  if(Math.abs(img.width/img.height-1189/2576)<.006){setGrid([54/1189,757/2576,1136/1189,2057/2576]);return true}
+  // ưu tiên dò theo các ô chưa mở: cùng tỷ lệ màn hình nhưng lưới vẫn có thể lệch
+  const b=detectBoard();
+  if(b){setGrid(b);return true}
   const g=detect();
   if(g){const[x1,y1,x2,y2]=g.box;setGrid([x1,y1,Math.min(1,x1+(x2-x1)*10/g.N),Math.min(1,y1+(y2-y1)*12/g.M)]);return true}
+  if(Math.abs(img.width/img.height-1189/2576)<.006){setGrid([54/1189,757/2576,1136/1189,2057/2576]);return true}
   return !!box;
 }
 function auto(){if(locate())read();else ask()}
@@ -736,8 +813,23 @@ function listMaps(){
 }
 // ô chưa nhận ra hình thì không tính là đã biết
 const snapshot=()=>({M,N,items:[...items],e:[...empty],o:[...opened].filter(k=>!seen.has(k)&&(empty.has(k)||items.some(i=>i.cells.includes(k))))});
+// chỉ lưu khi đủ 8 vương miện và mọi ô đã mở đều nhận ra được
+const CROWNS=8;
+function lack(){
+  const crowns=items.filter(i=>i.t===0).length,unknown=[...opened].filter(k=>!empty.has(k)&&what({items},k)<0).length;
+  const why=[];
+  if(crowns!==CROWNS)why.push(`nhận được ${crowns}/${CROWNS} vương miện`);
+  if(unknown)why.push(`còn ${unknown} ô chưa nhận ra`);
+  return why.join(', ');
+}
 $('save').onclick=()=>{
   if(!items.length)return;
+  const why=lack();
+  if(why){
+    const msg=`Không lưu: ${why}.`;toast(msg);$('notice').textContent=msg;
+    if(editing==null&&queue.length){reset();load(queue.shift())}
+    return;
+  }
   const h=snapshot();
   const old=editing==null?-1:history.findIndex(p=>p.id===editing);
   if(old>=0){
@@ -794,10 +886,11 @@ $('bulk').onchange=async e=>{
       img=await openImage(f);box=keep.box;
       if(!locate())throw'không tìm được lưới, hãy đọc riêng ảnh này và chỉnh khung';
       await read(true);
+      const why=lack();if(why)throw`không lưu, ${why}`;
       const h=snapshot(),known=kn(h).length;
       if(!kind(h)||h.items.length<MINTHINGS)throw`không lưu, chỉ đọc được ${known} ô, ${h.items.length} vật (${seen.size} ô chưa nhận ra)`;
       const r=addMap(h);count[r.type]++;
-      text=r.text+`, tham chiếu ${kind(history.find(p=>p.id==r.id))}`+(seen.size?`. Có ${seen.size} ô chưa nhận ra, không tính`:'');
+      text=r.text+`, tham chiếu ${kind(history.find(p=>p.id==r.id))}`;
     }catch(err){count.bad++;text=typeof err=='string'?err:'không đọc được ảnh'}
     lines.push(`${f.name}: ${text}.`);
   }
