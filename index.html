@@ -277,14 +277,16 @@ function snapCrowns(b){
   const step=top/bot,x0=mx-mu*step,y0=my-mv*step;
   return[x0/img.width,y0/img.height,(x0+10*step)/img.width,(y0+12*step)/img.height];
 }
+const VER='30/12-3';let how='';
 function locate(){
+  how='khung cũ';
   tune();
   // ưu tiên dò theo các ô chưa mở: cùng tỷ lệ màn hình nhưng lưới vẫn có thể lệch
   const b=detectBoard();
-  if(b){setGrid(b);return true}
+  if(b){setGrid(b);how='tự dò bàn chơi';return true}
   const g=detect();
-  if(g){const[x1,y1,x2,y2]=g.box;setGrid([x1,y1,Math.min(1,x1+(x2-x1)*10/g.N),Math.min(1,y1+(y2-y1)*12/g.M)]);return true}
-  if(Math.abs(img.width/img.height-1189/2576)<.006){setGrid([54/1189,757/2576,1136/1189,2057/2576]);return true}
+  if(g){how='dò ô chưa mở';const[x1,y1,x2,y2]=g.box;setGrid([x1,y1,Math.min(1,x1+(x2-x1)*10/g.N),Math.min(1,y1+(y2-y1)*12/g.M)]);return true}
+  if(Math.abs(img.width/img.height-1189/2576)<.006){how='khung cố định';setGrid([54/1189,757/2576,1136/1189,2057/2576]);return true}
   return !!box;
 }
 function auto(){if(locate())read();else ask()}
@@ -945,6 +947,10 @@ Promise.all(BASE.map(b=>b.decode().catch(()=>{}))).then(()=>{
   if(gone.length){store();$('notice').textContent=tidyText(gone)+'.'}
   listMaps();draw();
 });
+// hiện phiên bản và cách dò lưới để kiểm tra bản đang chạy trên web
+{const t=document.createElement('p'),h=$('hint');t.style.opacity=.7;h.after(t);
+const show=()=>t.textContent=`Phiên bản ${VER}`+(how?` · Lưới: ${how}${img?` · Ảnh ${img.width}×${img.height}`:''}`:'');
+new MutationObserver(show).observe(h,{childList:true,characterData:true,subtree:true});show()}
 </script>
 </body>
 </html>
